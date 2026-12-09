@@ -63,6 +63,10 @@ void usage(const char* name) {
         << "  --product-name <name>           Product-Name for CER (default: h2diagent)\n"
         << "  --dictionary <path>             Diameter dictionary JSON file (repeatable for multi-stack)\n"
         << "  --watchdog-interval <seconds>   DWR interval (default: 30)\n"
+        << "  --watchdog-max-unanswered <n>   Client connections: close (and reconnect) after n\n"
+        << "                                  consecutive DWRs with nothing received from the peer\n"
+        << "                                  (RFC 3539 failure detection; about (n+1) x interval).\n"
+        << "                                  0 = never close, keepalive only (default: 2)\n"
         << "  --diameter-timeout-ms <ms>      Transaction timeout in milliseconds (default: 5000)\n"
         << "  --diameter-server-transport <tcp|sctp>  Inbound Diameter server (listener) transport\n"
         << "                                  (default: tcp)\n"
@@ -93,7 +97,13 @@ void usage(const char* name) {
         << "SCTP (multihoming path supervision; kernel defaults when not given):\n"
         << "  --sctp-heartbeat-interval-ms <ms>  Path heartbeat interval.\n"
         << "  --sctp-path-max-retrans <n>     Retransmissions before a path is inactive.\n"
-        << "  --sctp-primary-peer-address <ip>  Peer address to use as primary path (client).\n\n"
+        << "  --sctp-primary-peer-address <ip>  Peer address to use as primary path (client).\n"
+        << "  --sctp-rto-initial-ms <ms>      Initial retransmission timeout (RTO).\n"
+        << "  --sctp-rto-min-ms <ms>          Minimum RTO (the kernel refuses too low values).\n"
+        << "  --sctp-rto-max-ms <ms>          Maximum RTO: retransmissions double the RTO up to it.\n"
+        << "  --sctp-assoc-max-retrans <n>    Retransmissions of the whole association before it\n"
+        << "                                  is aborted. With the RTO it bounds how long a dead\n"
+        << "                                  association lives (kernel defaults: minutes).\n\n"
         << "Diameter TLS (TCP only; SCTP/DTLS not supported -- see README):\n"
         << "  --diameter-server-key <path>    Server private key (PEM) to enable inbound TLS.\n"
         << "  --diameter-server-crt <path>    Server certificate (PEM) to enable inbound TLS.\n"
@@ -187,6 +197,11 @@ int main(int argc, char* argv[]) {
         {"sctp-heartbeat-interval-ms", required_argument, nullptr, 0},
         {"sctp-path-max-retrans", required_argument, nullptr, 0},
         {"sctp-primary-peer-address", required_argument, nullptr, 0},
+        {"sctp-rto-initial-ms", required_argument, nullptr, 0},
+        {"sctp-rto-min-ms", required_argument, nullptr, 0},
+        {"sctp-rto-max-ms", required_argument, nullptr, 0},
+        {"sctp-assoc-max-retrans", required_argument, nullptr, 0},
+        {"watchdog-max-unanswered", required_argument, nullptr, 0},
         {"diameter-server-key", required_argument, nullptr, 0},
         {"diameter-server-crt", required_argument, nullptr, 0},
         {"diameter-server-key-password", required_argument, nullptr, 0},
@@ -238,6 +253,8 @@ int main(int argc, char* argv[]) {
                     config.dictionaryPaths.push_back(optarg);
                 else if (name == "watchdog-interval")
                     config.watchdogIntervalSec = std::stoi(optarg);
+                else if (name == "watchdog-max-unanswered")
+                    config.watchdogMaxUnanswered = std::stoul(optarg);
                 else if (name == "diameter-timeout-ms")
                     config.diameterTimeoutMs = std::stoi(optarg);
                 else if (name == "diameter-server-transport") {
@@ -272,6 +289,14 @@ int main(int argc, char* argv[]) {
                     config.sctp.pathMaxRetrans = static_cast<uint16_t>(std::stoul(optarg));
                 } else if (name == "sctp-primary-peer-address") {
                     config.sctp.primaryPeerAddress = optarg;
+                } else if (name == "sctp-rto-initial-ms") {
+                    config.sctp.rtoInitialMs = std::stoul(optarg);
+                } else if (name == "sctp-rto-min-ms") {
+                    config.sctp.rtoMinMs = std::stoul(optarg);
+                } else if (name == "sctp-rto-max-ms") {
+                    config.sctp.rtoMaxMs = std::stoul(optarg);
+                } else if (name == "sctp-assoc-max-retrans") {
+                    config.sctp.assocMaxRetrans = static_cast<uint16_t>(std::stoul(optarg));
                 } else if (name == "diameter-client-local-host") {
                     config.diameterClientLocalHost = optarg;
                 } else if (name == "diameter-server-key")
@@ -398,6 +423,15 @@ int main(int argc, char* argv[]) {
         }
     }
 
+    // SCTP RTO bounds: fail fast with the reason (the kernel would only say EINVAL)
+    {
+        const std::string sctpErr = ert::diametercomm::sctp::validateOptions(config.sctp);
+        if (!sctpErr.empty()) {
+            std::cerr << "Invalid SCTP options: " << sctpErr << std::endl;
+            return 1;
+        }
+    }
+
     // Multihoming lists: SCTP only, addresses of one family
     {
         const bool clientSctp = config.diameterClientTransport == ert::diametercomm::Transport::SCTP;
@@ -428,10 +462,16 @@ int main(int argc, char* argv[]) {
         std::cout << "Diameter client connections: " << config.diameterConnections << " ("
                   << ert::h2diagent::helpers::diameterIoThreads(config) << " threads)" << std::endl;
         if (config.diameterClientTransport == ert::diametercomm::Transport::SCTP &&
-            (config.sctp.heartbeatIntervalMs || config.sctp.pathMaxRetrans || !config.sctp.primaryPeerAddress.empty()))
+            (config.sctp.heartbeatIntervalMs || config.sctp.pathMaxRetrans || !config.sctp.primaryPeerAddress.empty() ||
+             config.sctp.rtoInitialMs || config.sctp.rtoMinMs || config.sctp.rtoMaxMs || config.sctp.assocMaxRetrans))
             std::cout << "SCTP heartbeat interval (ms): " << config.sctp.heartbeatIntervalMs
                       << ", path max retrans: " << config.sctp.pathMaxRetrans
-                      << ", primary peer address: " << config.sctp.primaryPeerAddress << std::endl;
+                      << ", primary peer address: " << config.sctp.primaryPeerAddress
+                      << ", rto initial/min/max (ms): " << config.sctp.rtoInitialMs << "/" << config.sctp.rtoMinMs
+                      << "/" << config.sctp.rtoMaxMs << ", assoc max retrans: " << config.sctp.assocMaxRetrans
+                      << " (0 = kernel default)" << std::endl;
+        std::cout << "Diameter client watchdog: " << config.watchdogIntervalSec << " s, closes after "
+                  << config.watchdogMaxUnanswered << " unanswered DWR (0 = never)" << std::endl;
         std::cout << "Diameter client local host: "
                   << (config.diameterClientLocalHost.empty() ? "auto" : config.diameterClientLocalHost) << std::endl;
     }

@@ -56,6 +56,10 @@ diameter:
   peerHost: ""
   peerPort: 3868
   watchdogInterval: 30
+  # Client connections: closed (and reconnected) after this many consecutive
+  # DWRs with nothing received from the peer (RFC 3539 failure detection, about
+  # (n+1) x watchdogInterval). 0 = never close (keepalive only).
+  watchdogMaxUnanswered: 2
   # Transaction timeout (--diameter-timeout-ms): no answer within it -> 504 to
   # the director (outbound) and the request is counted as timed out.
   timeoutMs: 5000
@@ -98,6 +102,13 @@ diameter:
     heartbeatIntervalMs: 0
     pathMaxRetrans: 0
     primaryPeerAddress: ""
+    # Dead association detection: RTO bounds and association retransmissions
+    # (0 = kernel defaults: rto 3000/1000/60000 ms, 10 retransmissions, which
+    # keep a dead association for minutes).
+    rtoInitialMs: 0
+    rtoMinMs: 0
+    rtoMaxMs: 0
+    assocMaxRetrans: 0
 
 # Gateway ports: the h2agent ones + 5 (h2agent 8000 / 8074 / 8080), so the
 # gateway and an h2agent sidecar never collide in a pod.

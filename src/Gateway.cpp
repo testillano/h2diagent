@@ -259,6 +259,7 @@ void Gateway::start() {
     peerConfig.originRealm = config_.originRealm;
     peerConfig.productName = config_.productName;
     peerConfig.watchdogIntervalSec = config_.watchdogIntervalSec;
+    peerConfig.watchdogMaxUnanswered = config_.watchdogMaxUnanswered;
     // Advertise all loaded application-ids in CER/CEA
     for (const auto& [appId, dict] : dictionaries_) {
         if (appId != 0) peerConfig.applicationIds.push_back(appId);

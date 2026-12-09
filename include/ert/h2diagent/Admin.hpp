@@ -219,6 +219,7 @@ inline nlohmann::json configurationJson(const GatewayConfig& c,
                                {"originRealm", c.originRealm},
                                {"productName", c.productName},
                                {"watchdogIntervalSec", c.watchdogIntervalSec},
+                               {"watchdogMaxUnanswered", c.watchdogMaxUnanswered},
                                {"timeoutMs", c.diameterTimeoutMs},
                                {"dictionaries", dicts},
                                {"decodeAs", decodeAs}};
@@ -239,7 +240,11 @@ inline nlohmann::json configurationJson(const GatewayConfig& c,
         c.diameterClientTransport == diametercomm::Transport::SCTP) {
         diameter["sctp"] = {{"heartbeatIntervalMs", c.sctp.heartbeatIntervalMs},
                             {"pathMaxRetrans", c.sctp.pathMaxRetrans},
-                            {"primaryPeerAddress", c.sctp.primaryPeerAddress}};
+                            {"primaryPeerAddress", c.sctp.primaryPeerAddress},
+                            {"rtoInitialMs", c.sctp.rtoInitialMs},
+                            {"rtoMinMs", c.sctp.rtoMinMs},
+                            {"rtoMaxMs", c.sctp.rtoMaxMs},
+                            {"assocMaxRetrans", c.sctp.assocMaxRetrans}};
     }
     diameter["ceaResultCode"] = c.ceaResultCode < 0 ? nlohmann::json("none") : nlohmann::json(c.ceaResultCode);
     return {{"diameter", diameter},

@@ -62,6 +62,9 @@ struct GatewayConfig {
     std::string originRealm;
     std::string productName{"h2diagent"};
     uint32_t watchdogIntervalSec{30};
+    // Client connections: closed (and reconnected) after this many consecutive
+    // unanswered DWRs (RFC 3539 failure detection); 0 = keepalive only.
+    uint32_t watchdogMaxUnanswered{2};
     std::vector<std::string> dictionaryPaths;  // multiple dictionaries supported
     uint32_t diameterTimeoutMs{5000};          // transaction timeout (outbound send + inbound forward)
     // Diameter transport per role (single-homing when SCTP). Default: TCP.

@@ -137,13 +137,27 @@ TEST(Admin, ConfigurationHasNoSecrets) {
     EXPECT_EQ(j["metrics"]["prometheusPort"], 8085);
     EXPECT_EQ(j["diameter"]["ceaResultCode"], 2001);
     EXPECT_EQ(j["diameter"]["serverLocalHost"], "0.0.0.0");
-    EXPECT_FALSE(j["diameter"].contains("sctp"));  // TCP legs
+    EXPECT_FALSE(j["diameter"].contains("sctp"));          // TCP legs
+    EXPECT_EQ(j["diameter"]["watchdogMaxUnanswered"], 2);  // default: RFC 3539 failure detection on
+    c.watchdogMaxUnanswered = 0;
+    EXPECT_EQ(admin::configurationJson(c, {})["diameter"]["watchdogMaxUnanswered"], 0);
     c.diameterClientTransport = ert::diametercomm::Transport::SCTP;
     c.sctp.heartbeatIntervalMs = 500;
     c.sctp.primaryPeerAddress = "10.0.0.2";
     const auto withSctp = admin::configurationJson(c, {});
     EXPECT_EQ(withSctp["diameter"]["sctp"]["heartbeatIntervalMs"], 500);
     EXPECT_EQ(withSctp["diameter"]["sctp"]["primaryPeerAddress"], "10.0.0.2");
+    EXPECT_EQ(withSctp["diameter"]["sctp"]["rtoMaxMs"], 0);  // not given: kernel default
+    EXPECT_EQ(withSctp["diameter"]["sctp"]["assocMaxRetrans"], 0);
+    c.sctp.rtoInitialMs = 300;
+    c.sctp.rtoMinMs = 200;
+    c.sctp.rtoMaxMs = 1000;
+    c.sctp.assocMaxRetrans = 4;
+    const auto withRto = admin::configurationJson(c, {});
+    EXPECT_EQ(withRto["diameter"]["sctp"]["rtoInitialMs"], 300);
+    EXPECT_EQ(withRto["diameter"]["sctp"]["rtoMinMs"], 200);
+    EXPECT_EQ(withRto["diameter"]["sctp"]["rtoMaxMs"], 1000);
+    EXPECT_EQ(withRto["diameter"]["sctp"]["assocMaxRetrans"], 4);
     c.diameterClientTransport = ert::diametercomm::Transport::TCP;
     c.ceaResultCode = -1;
     EXPECT_EQ(admin::configurationJson(c, {})["diameter"]["ceaResultCode"], "none");

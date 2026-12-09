@@ -117,6 +117,10 @@ spec:
             {{- end }}
             - "--watchdog-interval"
             - {{ .Values.diameter.watchdogInterval | quote }}
+            {{- if hasKey .Values.diameter "watchdogMaxUnanswered" }}
+            - "--watchdog-max-unanswered"
+            - {{ .Values.diameter.watchdogMaxUnanswered | quote }}
+            {{- end }}
             - "--diameter-timeout-ms"
             - {{ .Values.diameter.timeoutMs | quote }}
             - "--diameter-server-transport"
@@ -143,6 +147,22 @@ spec:
             {{- if .primaryPeerAddress }}
             - "--sctp-primary-peer-address"
             - {{ .primaryPeerAddress | quote }}
+            {{- end }}
+            {{- if .rtoInitialMs }}
+            - "--sctp-rto-initial-ms"
+            - {{ .rtoInitialMs | quote }}
+            {{- end }}
+            {{- if .rtoMinMs }}
+            - "--sctp-rto-min-ms"
+            - {{ .rtoMinMs | quote }}
+            {{- end }}
+            {{- if .rtoMaxMs }}
+            - "--sctp-rto-max-ms"
+            - {{ .rtoMaxMs | quote }}
+            {{- end }}
+            {{- if .assocMaxRetrans }}
+            - "--sctp-assoc-max-retrans"
+            - {{ .assocMaxRetrans | quote }}
             {{- end }}
             {{- end }}
             {{- if .Values.diameter.cer }}

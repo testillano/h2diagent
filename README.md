@@ -134,6 +134,8 @@ outbound request (e.g. an AAR from an AF, a RAR from a PCRF)
 | --diameter-timeout-ms          | 5000    | transaction timeout, outbound (504 to     |
 |                                |         | h2agent) and inbound (5012 to the peer)   |
 | --watchdog-interval            | 30      | DWR period of every client connection (s) |
+| --watchdog-max-unanswered      | 2       | close + reconnect after n DWRs with no    |
+|                                |         | answer (RFC 3539); 0 = keepalive only     |
 | --workers                      | nproc   | gateway io_context threads (server leg)   |
 | HTTP/2 towards h2agent (inbound)                                                     |
 | --h2agent-host                 | local-  | h2agent traffic server; prefer 127.0.0.1  |
@@ -815,6 +817,10 @@ Diameter:
   --product-name <name>           Product-Name for CER (default: h2diagent)
   --dictionary <path>             Diameter dictionary JSON file (repeatable for multi-stack)
   --watchdog-interval <seconds>   DWR interval (default: 30)
+  --watchdog-max-unanswered <n>   Client connections: close (and reconnect) after n
+                                  consecutive DWRs with nothing received from the peer
+                                  (RFC 3539 failure detection; about (n+1) x interval).
+                                  0 = never close, keepalive only (default: 2)
   --diameter-timeout-ms <ms>      Transaction timeout in milliseconds (default: 5000)
   --diameter-server-transport <tcp|sctp>  Inbound Diameter server (listener) transport
                                   (default: tcp)
@@ -848,6 +854,12 @@ SCTP (multihoming path supervision; kernel defaults when not given):
   --sctp-heartbeat-interval-ms <ms>  Path heartbeat interval.
   --sctp-path-max-retrans <n>     Retransmissions before a path is inactive.
   --sctp-primary-peer-address <ip>  Peer address to use as primary path (client).
+  --sctp-rto-initial-ms <ms>      Initial retransmission timeout (RTO).
+  --sctp-rto-min-ms <ms>          Minimum RTO (the kernel refuses too low values).
+  --sctp-rto-max-ms <ms>          Maximum RTO: retransmissions double the RTO up to it.
+  --sctp-assoc-max-retrans <n>    Retransmissions of the whole association before it
+                                  is aborted. With the RTO it bounds how long a dead
+                                  association lives (kernel defaults: minutes).
 
 Diameter TLS (TCP only; SCTP/DTLS not supported -- see README):
   --diameter-server-key <path>    Server private key (PEM) to enable inbound TLS.
@@ -1028,6 +1040,8 @@ reconnection). The gateway only configures it and reports it.
 | `--sctp-heartbeat-interval-ms <ms>` | path heartbeat interval (`HB.interval`) |
 | `--sctp-path-max-retrans <n>` | retransmissions before a path is inactive (`Path.Max.Retrans`) |
 | `--sctp-primary-peer-address <ip>` | peer address used as primary path (client) |
+| `--sctp-rto-initial-ms` / `--sctp-rto-min-ms` / `--sctp-rto-max-ms <ms>` | retransmission timeout bounds (`RTO.Initial` / `RTO.Min` / `RTO.Max`, `SCTP_RTOINFO`) |
+| `--sctp-assoc-max-retrans <n>` | retransmissions before the association is aborted (`Association.Max.Retrans`, `SCTP_ASSOCINFO`) |
 
 A list of addresses is only valid over SCTP (TCP: start-up error). In the chart:
 `diameter.serverLocalHost`, `diameter.clientLocalHost`, `diameter.peerHost` and
@@ -1088,6 +1102,9 @@ diameter:
     heartbeatIntervalMs: 1000
     pathMaxRetrans: 2
     primaryPeerAddress: "192.0.2.10"
+    rtoMinMs: 200
+    rtoMaxMs: 1000
+    assocMaxRetrans: 4
 ```
 
 **Timers**: with `--sctp-heartbeat-interval-ms 1000 --sctp-path-max-retrans 2`
@@ -1097,9 +1114,40 @@ earlier. Keep `association_max_retrans` (`sysctl net.sctp.association_max_retran
 per network namespace, default 10) **not larger** than the sum of the
 `path_max_retrans` of the peer paths (RFC 4960 8.2): with 2 paths and 2
 retransmissions each, set it to 4, otherwise every path can be inactive while
-the association still counts the peer reachable. When the whole association
-fails, the gateway reconnects (CER/CEA again): that is a peer failure, not a
-path failover.
+the association still counts the peer reachable. `--sctp-assoc-max-retrans`
+sets it per socket (no sysctl needed). When the whole association fails, the
+gateway reconnects (CER/CEA again): that is a peer failure, not a path failover.
+
+### Dead association detection
+
+When every path fails at once (the remote endpoint is replaced, e.g. a rolling
+upgrade of the SUT Diameter pods), no path failover is possible: the gateway
+must notice that the association is dead and reconnect. With the kernel
+defaults (`rto_initial` 3 s, `rto_min` 1 s, `rto_max` 60 s, 10 association
+retransmissions) the association can live for minutes after the peer is gone,
+and every request meanwhile times out. Two independent detectors bound it:
+
+- **SCTP**: `--sctp-rto-max-ms` and `--sctp-assoc-max-retrans` (with the
+  heartbeat options above), e.g. `--sctp-rto-min-ms 200 --sctp-rto-max-ms 1000
+  --sctp-assoc-max-retrans 4` aborts a dead association in a few seconds.
+- **Diameter watchdog** (RFC 3539): the client sends a DWR every
+  `--watchdog-interval` seconds of silence; after `--watchdog-max-unanswered`
+  DWRs (default 2) with nothing received from the peer, the connection is closed
+  and reconnected. Any message from the peer counts as an answer, so a loaded
+  connection is never closed by it. It also catches an association that SCTP
+  still considers alive but that delivers nothing (a "live but mute" peer). A
+  muted watchdog (`PUT /admin/v1/peers/<leg>/<index>?watchdog=mute`) sends no
+  DWR, so it never closes the connection either.
+
+For example, a test client that must measure the SUT outage, not its own
+detection time:
+
+```bash
+h2diagent ... --diameter-client-transport sctp \
+  --sctp-heartbeat-interval-ms 1000 --sctp-path-max-retrans 2 \
+  --sctp-rto-min-ms 200 --sctp-rto-max-ms 1000 --sctp-assoc-max-retrans 4 \
+  --watchdog-interval 2 --watchdog-max-unanswered 2
+```
 
 Check it with `peers | pretty '.connections[0].paths'` (one `primary`, the
 states) and the `h2diagent_diameter_sctp_path_state` gauge; break a path with
