@@ -107,6 +107,28 @@ TLS applies to the **TCP** transport only; there is no DTLS/SCTP support (see th
 project README "gap" note). Enabling `SSL=1` in a `.example` triggers the cert
 generation and the `/ssl` mount; the TLS flags go in `EXTRA_H2DIAGENT_ARGS`.
 
+### gx-functional-mtls
+
+Same as `gx-functional-tls` with **mutual TLS**: the server also requires and
+verifies the client certificate (`--diameter-server-ca`), and the client
+presents its own (`--diameter-client-crt/key`).
+
+```bash
+./1.deploy.sh gx-functional-mtls
+./2.run.sh
+./4.trigger.sh
+
+# The server log shows the mutual mode:
+#   Diameter server listening on port 3868 [mTLS]
+docker logs pcrf-mock-h2diagent 2>&1 | grep -E "listening"
+
+# Negative check: a handshake without a client certificate is refused
+openssl s_client -connect localhost:3868 -CAfile ./deployment/ssl/ca.crt </dev/null 2>&1 \
+  | grep -iE "alert|verify return code"
+
+./5.stop.sh
+```
+
 
 ## Ports reference
 

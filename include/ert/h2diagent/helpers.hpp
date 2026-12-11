@@ -230,6 +230,21 @@ inline bool validateDiameterConnections(int connections, bool isSctp, std::strin
     return true;
 }
 
+// Client verification of the Diameter server (--diameter-server-ca, mTLS): only
+// meaningful on a TLS server, so it needs both the server key and certificate.
+// A CA alone would be silently ignored and the server would accept any peer,
+// the opposite of what was asked: fail fast instead.
+// On failure returns false and fills 'err'; on success returns true and clears it.
+inline bool validateServerClientCa(const std::string& caFile, const std::string& keyFile, const std::string& crtFile,
+                                   std::string& err) {
+    if (!caFile.empty() && (keyFile.empty() || crtFile.empty())) {
+        err = "--diameter-server-ca needs --diameter-server-key and --diameter-server-crt (TLS server)";
+        return false;
+    }
+    err.clear();
+    return true;
+}
+
 // Multihoming address lists (--diameter-peer-host, --diameter-client-local-host,
 // --diameter-server-local-host): a comma separated list of IP addresses of the
 // same family is only valid over SCTP; over TCP the option keeps one value. On

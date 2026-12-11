@@ -1270,15 +1270,21 @@ Both roles can be secured independently:
 
 - **Diameter server (inbound).** TLS is enabled when **both** a key and a
   certificate are provided (same rule as h2agent's traffic server). The server
-  presents its certificate (server authentication):
+  presents its certificate (server authentication). With a CA it also requires
+  and verifies the client certificate (mutual TLS): a peer without a certificate
+  signed by that CA fails the handshake and never reaches CER/CEA:
 
   ```bash
   h2diagent \
     --diameter-server-crt /ssl/server.crt \
     --diameter-server-key /ssl/server.key \
     --diameter-server-key-password "1111" \
+    [--diameter-server-ca /ssl/ca.crt] \
     ...
   ```
+
+  `--diameter-server-ca` without the server key and certificate is rejected at
+  startup (a CA alone would leave the server in clear text, accepting any peer).
 
 - **Diameter client (outbound).** TLS is enabled with a flag (same idea as
   h2agent's client `"secure": true`). Optionally verify the remote server with a
@@ -1296,7 +1302,8 @@ Both roles can be secured independently:
   does not authenticate the peer (equivalent to h2agent's plain `secure`).
 
 The startup log shows the effective mode per role, e.g.
-`Diameter server listening on port 3868 [TLS]` /
+`Diameter server listening on port 3868 [TLS]` (or `[mTLS]` with
+`--diameter-server-ca`) /
 `Diameter client connecting to sut:3868 [plain]`.
 
 ### Generating test certificates

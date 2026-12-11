@@ -363,6 +363,9 @@ components:
               enum: [tcp, sctp]
             serverTls:
               type: boolean
+            serverClientVerify:
+              type: boolean
+              description: the TLS server requires and verifies the client certificate (--diameter-server-ca, mTLS)
             originHost:
               type: string
             originRealm:

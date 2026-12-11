@@ -109,6 +109,8 @@ void usage(const char* name) {
         << "  --diameter-server-crt <path>    Server certificate (PEM) to enable inbound TLS.\n"
         << "                                  Both key and crt must be provided to secure the server.\n"
         << "  --diameter-server-key-password <pass>  Password for the server key (optional).\n"
+        << "  --diameter-server-ca <path>     CA (PEM) to require and verify the client certificate\n"
+        << "                                  (mutual TLS); needs the server key and crt (optional).\n"
         << "  --secure-diameter-client        Enable TLS on the outbound Diameter client.\n"
         << "  --diameter-client-ca <path>     CA (PEM) to verify the remote server cert (optional).\n"
         << "  --diameter-client-crt <path>    Client certificate (PEM) for mutual TLS (optional).\n"
@@ -205,6 +207,7 @@ int main(int argc, char* argv[]) {
         {"diameter-server-key", required_argument, nullptr, 0},
         {"diameter-server-crt", required_argument, nullptr, 0},
         {"diameter-server-key-password", required_argument, nullptr, 0},
+        {"diameter-server-ca", required_argument, nullptr, 0},
         {"secure-diameter-client", no_argument, nullptr, 0},
         {"diameter-client-ca", required_argument, nullptr, 0},
         {"diameter-client-crt", required_argument, nullptr, 0},
@@ -305,6 +308,8 @@ int main(int argc, char* argv[]) {
                     config.diameterServerCrtFile = optarg;
                 else if (name == "diameter-server-key-password")
                     config.diameterServerKeyPassword = optarg;
+                else if (name == "diameter-server-ca")
+                    config.diameterServerCaFile = optarg;
                 else if (name == "secure-diameter-client")
                     config.secureDiameterClient = true;
                 else if (name == "diameter-client-ca")
@@ -419,6 +424,16 @@ int main(int argc, char* argv[]) {
                 config.diameterConnections, config.diameterClientTransport == ert::diametercomm::Transport::SCTP,
                 connErr)) {
             std::cerr << "Invalid --diameter-connections: " << connErr << std::endl;
+            return 1;
+        }
+    }
+
+    // Server client verification (mTLS) needs a TLS server
+    {
+        std::string caErr;
+        if (!ert::h2diagent::helpers::validateServerClientCa(config.diameterServerCaFile, config.diameterServerKeyFile,
+                                                             config.diameterServerCrtFile, caErr)) {
+            std::cerr << "Invalid option: " << caErr << std::endl;
             return 1;
         }
     }

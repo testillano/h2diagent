@@ -123,6 +123,7 @@ TEST(Admin, ConfigurationHasNoSecrets) {
     EXPECT_EQ(j.dump().find("s3cret"), std::string::npos);
     EXPECT_EQ(j["diameter"]["originHost"], "gw.example.com");
     EXPECT_EQ(j["diameter"]["serverTls"], true);
+    EXPECT_EQ(j["diameter"]["serverClientVerify"], false);  // no --diameter-server-ca
     EXPECT_EQ(j["diameter"]["peer"]["connections"], 2);
     // resolved: one per connection (unless the machine has a single core)
     EXPECT_EQ(j["diameter"]["peer"]["ioThreads"], std::thread::hardware_concurrency() <= 1 ? 1 : 2);
@@ -162,6 +163,10 @@ TEST(Admin, ConfigurationHasNoSecrets) {
     c.ceaResultCode = -1;
     EXPECT_EQ(admin::configurationJson(c, {})["diameter"]["ceaResultCode"], "none");
     c.ceaResultCode = 2001;
+
+    c.diameterServerCaFile = "/ca.pem";  // mTLS server; the CA path is not a secret
+    EXPECT_EQ(admin::configurationJson(c, {})["diameter"]["serverClientVerify"], true);
+    c.diameterServerCaFile.clear();
 
     EXPECT_FALSE(j["diameter"].contains("cer"));  // no --cer / --cea
     c.cerFile = "/config/cer.json";

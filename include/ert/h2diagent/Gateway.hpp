@@ -101,10 +101,12 @@ struct GatewayConfig {
     // out of scope -- see README "gap"): TLS options are ignored on SCTP.
     // Server (inbound): TLS is enabled when BOTH key and crt are provided
     // (mirrors h2agent's --traffic-server-key/--traffic-server-crt). Server-auth
-    // only (the gateway does not request a client certificate).
+    // by default; with a CA the server also requests and verifies the client
+    // certificate (mTLS): a peer without a certificate signed by it is refused.
     std::string diameterServerKeyFile;
     std::string diameterServerCrtFile;
     std::string diameterServerKeyPassword;
+    std::string diameterServerCaFile;
     // Client (outbound): TLS is enabled by the secure flag (mirrors h2agent's
     // client "secure"). Optional CA verifies the remote server certificate;
     // optional client crt/key enable mutual TLS (mTLS).

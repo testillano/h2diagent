@@ -74,5 +74,11 @@ echo
 echo "Secure server (inbound):"
 echo "  h2diagent --diameter-server-crt ${SCR_DIR}/server.crt --diameter-server-key ${SCR_DIR}/server.key${PASS:+ --diameter-server-key-password '<pass>'} ..."
 echo
+echo "Secure server requiring the client certificate (mTLS):"
+echo "  h2diagent --diameter-server-crt ${SCR_DIR}/server.crt --diameter-server-key ${SCR_DIR}/server.key --diameter-server-ca ${SCR_DIR}/ca.crt ..."
+echo
 echo "Secure client (outbound), verifying the peer with the CA:"
 echo "  h2diagent --secure-diameter-client --diameter-client-ca ${SCR_DIR}/ca.crt ..."
+echo
+echo "Secure client presenting its certificate (mTLS):"
+echo "  h2diagent --secure-diameter-client --diameter-client-ca ${SCR_DIR}/ca.crt --diameter-client-crt ${SCR_DIR}/client.crt --diameter-client-key ${SCR_DIR}/client.key ..."

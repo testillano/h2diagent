@@ -299,12 +299,15 @@ void Gateway::start() {
 
     if (config_.diameterPort > 0) {
         // TLS/TCP for the inbound Diameter server: enabled when key+crt provided
-        // (mirrors h2agent). Server-auth only. Ignored for SCTP transport.
+        // (mirrors h2agent). Server-auth, plus client verification (mTLS) when a
+        // CA is given. Ignored for SCTP transport.
         diametercomm::TlsConfig serverTls;
         serverTls.enabled = (!config_.diameterServerKeyFile.empty() && !config_.diameterServerCrtFile.empty());
         serverTls.certFile = config_.diameterServerCrtFile;
         serverTls.keyFile = config_.diameterServerKeyFile;
         serverTls.keyPassword = config_.diameterServerKeyPassword;
+        serverTls.caFile = config_.diameterServerCaFile;
+        serverTls.verifyPeer = !config_.diameterServerCaFile.empty();
         peerConfig.tls = serverTls;
 
         diameterServer_ =
@@ -325,11 +328,11 @@ void Gateway::start() {
             });
         diameterServer_->listen(config_.diameterServerLocalHost, config_.diameterPort);
 
+        const bool serverTlsOnTcp =
+            serverTls.enabled && config_.diameterServerTransport == diametercomm::Transport::TCP;
         LOGWARNING(ert::tracing::Logger::warning(
-            ert::tracing::Logger::asString(
-                "Diameter server listening on port %d [%s]", config_.diameterPort,
-                (serverTls.enabled && config_.diameterServerTransport == diametercomm::Transport::TCP) ? "TLS"
-                                                                                                       : "plain"),
+            ert::tracing::Logger::asString("Diameter server listening on port %d [%s]", config_.diameterPort,
+                                           !serverTlsOnTcp ? "plain" : (serverTls.verifyPeer ? "mTLS" : "TLS")),
             ERT_FILE_LOCATION));
     } else {
         LOGWARNING(ert::tracing::Logger::warning("Diameter server disabled (port 0)", ERT_FILE_LOCATION));

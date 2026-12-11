@@ -399,6 +399,36 @@ TEST(Helpers, ValidateDiameterConnections_PoolSctpRejected) {
     EXPECT_FALSE(err.empty());  // must carry a clear message
 }
 
+// =============================================================================
+// validateServerClientCa (CLI --diameter-server-ca rule)
+// =============================================================================
+TEST(Helpers, ValidateServerClientCa_NoCaAlwaysOk) {
+    std::string err = "x";
+    EXPECT_TRUE(validateServerClientCa("", "", "", err));  // clear text server
+    EXPECT_TRUE(err.empty());
+    EXPECT_TRUE(validateServerClientCa("", "/k.pem", "/c.pem", err));  // TLS server-auth only
+    EXPECT_TRUE(err.empty());
+}
+
+TEST(Helpers, ValidateServerClientCa_WithTlsServerOk) {
+    std::string err = "x";
+    EXPECT_TRUE(validateServerClientCa("/ca.pem", "/k.pem", "/c.pem", err));
+    EXPECT_TRUE(err.empty());
+}
+
+TEST(Helpers, ValidateServerClientCa_WithoutTlsServerRejected) {
+    // A CA alone would leave a clear text server accepting any peer.
+    std::string err;
+    EXPECT_FALSE(validateServerClientCa("/ca.pem", "", "", err));
+    EXPECT_NE(err.find("--diameter-server-ca"), std::string::npos);
+    err.clear();
+    EXPECT_FALSE(validateServerClientCa("/ca.pem", "/k.pem", "", err));  // crt missing
+    EXPECT_FALSE(err.empty());
+    err.clear();
+    EXPECT_FALSE(validateServerClientCa("/ca.pem", "", "/c.pem", err));  // key missing
+    EXPECT_FALSE(err.empty());
+}
+
 TEST(Helpers, ValidateDiameterConnections_ZeroOrNegativeRejected) {
     std::string err;
     EXPECT_FALSE(validateDiameterConnections(0, /*isSctp=*/false, err));
