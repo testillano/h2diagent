@@ -90,6 +90,15 @@ diameter:
   # tcp | sctp  (sctp is single-homing; CT uses tcp)
   serverTransport: tcp
   clientTransport: tcp
+  # Inbound Diameter TLS (server/both, TCP only), alternative A: paths in the pod
+  # (e.g. of a config map you mount) of the server key and certificate
+  # (--diameter-server-key / --diameter-server-crt) and of the CA signing the
+  # client certificates (--diameter-server-ca, mutual TLS; needs key and crt).
+  # Prefer alternative B (the 'tls' Secret, below): a config map keeps the
+  # private key in clear. Empty = plain TCP / no client verification.
+  serverKey: ""
+  serverCrt: ""
+  serverCa: ""
   # SCTP multihoming (see the project README): listener address(es)
   # (--diameter-server-local-host, a comma separated list over SCTP; "::" for IPv6),
   # client local address(es) (--diameter-client-local-host; "" = derived from the
@@ -137,6 +146,23 @@ metrics:
 # container and source them on start (into ~/.bashrc): the admin operations
 # (peers, configuration, logging) and metric shortcuts. Set to "" to disable.
 utilsMountPath: /opt/utils
+
+# Inbound Diameter TLS, alternative B (recommended): an existing Secret with the
+# standard TLS keys, mounted read-only at mountPath (the process only reads files):
+#   tls.key       -> --diameter-server-key           (required)
+#   tls.crt       -> --diameter-server-crt           (required)
+#   ca.crt        -> --diameter-server-ca            (when ca: true; mutual TLS)
+#   key-password  -> --diameter-server-key-password  (when keyPassword: true)
+# e.g. a kubernetes.io/tls Secret (kubectl create secret tls, cert-manager). The
+# key password reaches the process through an environment variable: it is not
+# written in the pod spec (it is in the process command line, inside the pod).
+# Not combinable with alternative A (diameter.serverKey/serverCrt/serverCa).
+# Empty secret = alternative A or plain TCP.
+tls:
+  secret: ""
+  mountPath: /etc/h2diagent/tls
+  ca: false
+  keyPassword: false
 
 # Companion h2agent "brain".
 #

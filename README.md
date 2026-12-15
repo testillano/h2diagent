@@ -791,6 +791,10 @@ $ docker run --rm -it -p 3868:3868 -p 8005:8005 -p 8079:8079 -p 8085:8085 ghcr.i
     --verbose
 ```
 
+To deploy it in Kubernetes, use the helm chart in `helm/h2diagent`: its
+[README](helm/h2diagent/README.md) describes the roles, the companion h2agent,
+every value and the Diameter server TLS.
+
 ## Command-line options
 
 As given by `h2diagent --help`. The default ports are the h2agent ones plus 5
@@ -1305,6 +1309,11 @@ The startup log shows the effective mode per role, e.g.
 `Diameter server listening on port 3868 [TLS]` (or `[mTLS]` with
 `--diameter-server-ca`) /
 `Diameter client connecting to sut:3868 [plain]`.
+
+In Kubernetes, the helm chart exposes the server side: the key, certificate,
+CA and key password can come from a TLS secret, see
+[Diameter server TLS](helm/h2diagent/README.md#diameter-server-tls) in the
+chart README.
 
 ### Generating test certificates
 

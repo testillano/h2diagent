@@ -1,3 +1,25 @@
+{{- $dia := .Values.diameter }}
+{{- $tls := .Values.tls | default dict }}
+{{- /* Server TLS files: alternative A (diameter paths) or B (tls Secret, standard keys) */}}
+{{- $tlsDir := $tls.mountPath | default "/etc/h2diagent/tls" }}
+{{- $key := $dia.serverKey }}
+{{- $crt := $dia.serverCrt }}
+{{- $ca := $dia.serverCa }}
+{{- if $tls.secret }}
+{{- if or $dia.serverKey $dia.serverCrt $dia.serverCa }}
+{{- fail "tls.secret is not combinable with diameter.serverKey/serverCrt/serverCa: use one alternative" }}
+{{- end }}
+{{- $key = printf "%s/tls.key" $tlsDir }}
+{{- $crt = printf "%s/tls.crt" $tlsDir }}
+{{- $ca = ternary (printf "%s/ca.crt" $tlsDir) "" (eq (toString $tls.ca) "true") }}
+{{- else if or (eq (toString $tls.ca) "true") (eq (toString $tls.keyPassword) "true") }}
+{{- fail "tls.ca and tls.keyPassword need tls.secret (the Secret holding ca.crt / key-password)" }}
+{{- end }}
+{{- /* Fail at render time instead of a pod that never starts */}}
+{{- if and $ca (not (and $key $crt)) }}
+{{- fail "diameter.serverCa needs diameter.serverKey and diameter.serverCrt (mutual TLS needs a TLS server)" }}
+{{- end }}
+{{- $keyPassword := and $tls.secret (eq (toString $tls.keyPassword) "true") }}
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -35,6 +57,11 @@ spec:
           configMap:
             name: {{ include "h2diagent.name" . }}-h2agent-helpers
         {{- end }}
+        {{- if $tls.secret }}
+        - name: {{ include "h2diagent.name" . }}-tls
+          secret:
+            secretName: {{ $tls.secret | quote }}
+        {{- end }}
       containers:
         # ---------------------------------------------------------------------
         # h2diagent: Diameter <-> HTTP/2 translation gateway
@@ -55,6 +82,19 @@ spec:
             - name: {{ include "h2diagent.name" . }}-h2diagent-helpers
               mountPath: {{ .Values.utilsMountPath }}
             {{- end }}
+            {{- if $tls.secret }}
+            - name: {{ include "h2diagent.name" . }}-tls
+              mountPath: {{ $tlsDir | quote }}
+              readOnly: true
+            {{- end }}
+          {{- if $keyPassword }}
+          env:
+            - name: H2DIAGENT_DIAMETER_SERVER_KEY_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: {{ $tls.secret | quote }}
+                  key: key-password
+          {{- end }}
           # h2diagent connects to its dependencies once at startup and does not
           # currently reconnect. To make startup deterministic in Kubernetes
           # (pod/container ordering is not guaranteed), wait for the companion
@@ -130,6 +170,22 @@ spec:
             {{- if include "h2diagent.hasServer" . }}
             - "--diameter-server-local-host"
             - {{ .Values.diameter.serverLocalHost | default "0.0.0.0" | quote }}
+            {{- end }}
+            {{- if $key }}
+            - "--diameter-server-key"
+            - {{ $key | quote }}
+            {{- end }}
+            {{- if $crt }}
+            - "--diameter-server-crt"
+            - {{ $crt | quote }}
+            {{- end }}
+            {{- if $keyPassword }}
+            - "--diameter-server-key-password"
+            - "$(H2DIAGENT_DIAMETER_SERVER_KEY_PASSWORD)"
+            {{- end }}
+            {{- if $ca }}
+            - "--diameter-server-ca"
+            - {{ $ca | quote }}
             {{- end }}
             {{- if .Values.diameter.clientLocalHost }}
             - "--diameter-client-local-host"
